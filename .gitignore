@@ -39,3 +39,9 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Electron / Desktop builds
+dist-desktop/
+dist-desktop-temp/
+*.log
+build-output.txt

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   StyleSheet,
   View,
@@ -45,11 +45,18 @@ export const WorldClockScreen: React.FC = () => {
     addedCities,
     addCity,
     removeCity,
+    themePreference,
+    setThemePreference,
+    colors,
     triggerHaptic,
   } = useClock();
 
-  const [modalVisible, setModalVisible] = useState(false);
+  const [cityModalVisible, setCityModalVisible] = useState(false);
+  const [settingsModalVisible, setSettingsModalVisible] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Dynamically generate styles based on active colors
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
   // Format local date
   const formatLocalDate = (date: Date) => {
@@ -91,7 +98,6 @@ export const WorldClockScreen: React.FC = () => {
         minute: '2-digit',
         hour12: !is24Hour,
       };
-      // For AM/PM handling
       const formatted = new Intl.DateTimeFormat('en-US', options).format(currentTime);
       return formatted;
     } catch (e) {
@@ -103,8 +109,6 @@ export const WorldClockScreen: React.FC = () => {
   const getTimeDifference = (timezone: string) => {
     try {
       const now = new Date();
-      
-      // Get dates represented in local vs target timezone strings
       const localStr = now.toLocaleString('en-US');
       const targetStr = now.toLocaleString('en-US', { timeZone: timezone });
       
@@ -138,15 +142,13 @@ export const WorldClockScreen: React.FC = () => {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Clock</Text>
         <TouchableOpacity
-          style={styles.toggleFormatButton}
+          style={styles.settingsButton}
           onPress={() => {
             triggerHaptic();
-            setIs24Hour(!is24Hour);
+            setSettingsModalVisible(true);
           }}
         >
-          <Text style={styles.toggleFormatText}>
-            {is24Hour ? '12H format' : '24H format'}
-          </Text>
+          <Ionicons name="settings-outline" size={24} color={colors.text} />
         </TouchableOpacity>
       </View>
 
@@ -167,10 +169,10 @@ export const WorldClockScreen: React.FC = () => {
           onPress={() => {
             triggerHaptic();
             setSearchQuery('');
-            setModalVisible(true);
+            setCityModalVisible(true);
           }}
         >
-          <Ionicons name="add-circle-outline" size={24} color={theme.colors.primary} />
+          <Ionicons name="add-circle-outline" size={24} color={colors.primary} />
           <Text style={styles.addButtonText}>Add City</Text>
         </TouchableOpacity>
       </View>
@@ -194,7 +196,7 @@ export const WorldClockScreen: React.FC = () => {
                 style={styles.deleteButton}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <Ionicons name="trash-outline" size={18} color={theme.colors.error} />
+                <Ionicons name="trash-outline" size={18} color={colors.error} />
               </TouchableOpacity>
             </View>
           </View>
@@ -207,12 +209,12 @@ export const WorldClockScreen: React.FC = () => {
         }
       />
 
-      {/* Search Modal */}
+      {/* Search City Modal */}
       <Modal
         animationType="slide"
         transparent={true}
-        visible={modalVisible}
-        onRequestClose={() => setModalVisible(false)}
+        visible={cityModalVisible}
+        onRequestClose={() => setCityModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
           <SafeAreaView style={styles.modalContent}>
@@ -221,7 +223,7 @@ export const WorldClockScreen: React.FC = () => {
               <TouchableOpacity
                 onPress={() => {
                   triggerHaptic();
-                  setModalVisible(false);
+                  setCityModalVisible(false);
                 }}
               >
                 <Text style={styles.cancelText}>Cancel</Text>
@@ -230,18 +232,18 @@ export const WorldClockScreen: React.FC = () => {
 
             {/* Search Input */}
             <View style={styles.searchContainer}>
-              <Ionicons name="search" size={20} color={theme.colors.textSecondary} style={styles.searchIcon} />
+              <Ionicons name="search" size={20} color={colors.textSecondary} style={styles.searchIcon} />
               <TextInput
                 style={styles.searchInput}
                 placeholder="Search City or Country"
-                placeholderTextColor={theme.colors.textMuted}
+                placeholderTextColor={colors.textMuted}
                 value={searchQuery}
                 onChangeText={setSearchQuery}
                 autoCorrect={false}
               />
               {searchQuery.length > 0 && (
                 <TouchableOpacity onPress={() => setSearchQuery('')}>
-                  <Ionicons name="close-circle" size={18} color={theme.colors.textSecondary} />
+                  <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
                 </TouchableOpacity>
               )}
             </View>
@@ -259,7 +261,7 @@ export const WorldClockScreen: React.FC = () => {
                     disabled={isAdded}
                     onPress={() => {
                       addCity(item);
-                      setModalVisible(false);
+                      setCityModalVisible(false);
                     }}
                   >
                     <View>
@@ -269,7 +271,7 @@ export const WorldClockScreen: React.FC = () => {
                     {isAdded ? (
                       <Text style={styles.addedLabel}>Added</Text>
                     ) : (
-                      <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
+                      <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
                     )}
                   </TouchableOpacity>
                 );
@@ -283,233 +285,412 @@ export const WorldClockScreen: React.FC = () => {
           </SafeAreaView>
         </View>
       </Modal>
+
+      {/* Settings Modal */}
+      <Modal
+        animationType="slide"
+        transparent={true}
+        visible={settingsModalVisible}
+        onRequestClose={() => setSettingsModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <SafeAreaView style={styles.settingsModalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Settings</Text>
+              <TouchableOpacity
+                onPress={() => {
+                  triggerHaptic();
+                  setSettingsModalVisible(false);
+                }}
+              >
+                <Text style={styles.doneText}>Done</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.settingsForm}>
+              {/* Appearance Selection */}
+              <View style={styles.settingsSection}>
+                <Text style={styles.settingsSectionTitle}>Appearance</Text>
+                <View style={styles.appearanceToggleRow}>
+                  {(['light', 'dark', 'system'] as const).map(option => {
+                    const isSelected = themePreference === option;
+                    return (
+                      <TouchableOpacity
+                        key={option}
+                        style={[
+                          styles.appearanceBtn,
+                          isSelected && styles.appearanceBtnSelected,
+                        ]}
+                        onPress={() => setThemePreference(option)}
+                      >
+                        <Text
+                          style={[
+                            styles.appearanceBtnText,
+                            isSelected && styles.appearanceBtnTextSelected,
+                          ]}
+                        >
+                          {option.charAt(0).toUpperCase() + option.slice(1)}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Time Format Selector */}
+              <View style={styles.settingsSection}>
+                <Text style={styles.settingsSectionTitle}>Time Format</Text>
+                <View style={styles.appearanceToggleRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.appearanceBtn,
+                      !is24Hour && styles.appearanceBtnSelected,
+                    ]}
+                    onPress={() => {
+                      triggerHaptic();
+                      setIs24Hour(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.appearanceBtnText,
+                        !is24Hour && styles.appearanceBtnTextSelected,
+                      ]}
+                    >
+                      12-Hour
+                    </Text>
+                  </TouchableOpacity>
+                  
+                  <TouchableOpacity
+                    style={[
+                      styles.appearanceBtn,
+                      is24Hour && styles.appearanceBtnSelected,
+                    ]}
+                    onPress={() => {
+                      triggerHaptic();
+                      setIs24Hour(true);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.appearanceBtnText,
+                        is24Hour && styles.appearanceBtnTextSelected,
+                      ]}
+                    >
+                      24-Hour
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </SafeAreaView>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.md,
-  },
-  headerTitle: {
-    fontSize: theme.typography.sizes.xl,
-    fontWeight: 'bold',
-    color: theme.colors.text,
-  },
-  toggleFormatButton: {
-    paddingVertical: theme.spacing.xs,
-    paddingHorizontal: theme.spacing.sm,
-    borderRadius: theme.borderRadius.sm,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  toggleFormatText: {
-    color: theme.colors.primary,
-    fontSize: theme.typography.sizes.xs,
-    fontWeight: '600',
-  },
-  mainClockContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: theme.spacing.xl,
-    marginHorizontal: theme.spacing.lg,
-    borderRadius: theme.borderRadius.lg,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    marginBottom: theme.spacing.lg,
-  },
-  timeWrapper: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-  },
-  timeText: {
-    fontSize: theme.typography.sizes.giant - 8,
-    fontWeight: '200',
-    color: theme.colors.text,
-    letterSpacing: 1,
-  },
-  ampmText: {
-    fontSize: theme.typography.sizes.lg,
-    fontWeight: '600',
-    color: theme.colors.primary,
-    marginLeft: theme.spacing.sm,
-  },
-  dateText: {
-    fontSize: theme.typography.sizes.md,
-    color: theme.colors.textSecondary,
-    marginTop: theme.spacing.sm,
-    letterSpacing: 0.5,
-  },
-  subHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.sm,
-  },
-  subHeaderTitle: {
-    fontSize: theme.typography.sizes.lg,
-    fontWeight: '700',
-    color: theme.colors.text,
-  },
-  addButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  addButtonText: {
-    color: theme.colors.primary,
-    fontWeight: '600',
-    fontSize: theme.typography.sizes.sm,
-    marginLeft: theme.spacing.xs,
-  },
-  listContainer: {
-    paddingHorizontal: theme.spacing.lg,
-    paddingBottom: theme.spacing.xl,
-  },
-  cityCard: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: theme.colors.surface,
-    padding: theme.spacing.md,
-    borderRadius: theme.borderRadius.md,
-    marginBottom: theme.spacing.md,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  cityInfo: {
-    flex: 1,
-  },
-  cityName: {
-    fontSize: theme.typography.sizes.lg - 2,
-    fontWeight: '600',
-    color: theme.colors.text,
-  },
-  cityCountry: {
-    fontSize: theme.typography.sizes.xs,
-    color: theme.colors.textSecondary,
-    marginTop: 2,
-  },
-  timeDiffText: {
-    fontSize: theme.typography.sizes.xs,
-    color: theme.colors.primary,
-    marginTop: 4,
-    fontWeight: '500',
-  },
-  cityTimeWrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  cityTimeText: {
-    fontSize: theme.typography.sizes.xl - 4,
-    fontWeight: '300',
-    color: theme.colors.text,
-    marginRight: theme.spacing.md,
-  },
-  deleteButton: {
-    padding: theme.spacing.xs,
-  },
-  emptyView: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: theme.spacing.xxl,
-  },
-  emptyText: {
-    fontSize: theme.typography.sizes.md,
-    color: theme.colors.textSecondary,
-    fontWeight: '600',
-  },
-  emptySubText: {
-    fontSize: theme.typography.sizes.sm,
-    color: theme.colors.textMuted,
-    marginTop: theme.spacing.xs,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.85)',
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  modalTitle: {
-    fontSize: theme.typography.sizes.lg,
-    fontWeight: 'bold',
-    color: theme.colors.text,
-  },
-  cancelText: {
-    color: theme.colors.error,
-    fontSize: theme.typography.sizes.md,
-    fontWeight: '600',
-  },
-  searchContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: theme.colors.surface,
-    marginHorizontal: theme.spacing.lg,
-    marginVertical: theme.spacing.md,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm - 2,
-    borderRadius: theme.borderRadius.md,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  searchIcon: {
-    marginRight: theme.spacing.sm,
-  },
-  searchInput: {
-    flex: 1,
-    color: theme.colors.text,
-    fontSize: theme.typography.sizes.md,
-    padding: 0,
-  },
-  searchList: {
-    paddingHorizontal: theme.spacing.lg,
-  },
-  searchItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: theme.spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  searchItemDisabled: {
-    opacity: 0.5,
-  },
-  searchItemName: {
-    fontSize: theme.typography.sizes.md,
-    fontWeight: '600',
-    color: theme.colors.text,
-  },
-  searchItemCountry: {
-    fontSize: theme.typography.sizes.xs,
-    color: theme.colors.textSecondary,
-    marginTop: 2,
-  },
-  addedLabel: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.typography.sizes.xs,
-    fontWeight: '600',
-  },
-});
+const createStyles = (colors: any) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    header: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingHorizontal: theme.spacing.lg,
+      paddingVertical: theme.spacing.md,
+    },
+    headerTitle: {
+      fontSize: theme.typography.sizes.xl,
+      fontWeight: 'bold',
+      color: colors.text,
+    },
+    settingsButton: {
+      padding: theme.spacing.xs,
+    },
+    mainClockContainer: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: theme.spacing.xl,
+      marginHorizontal: theme.spacing.lg,
+      borderRadius: theme.borderRadius.lg,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      marginBottom: theme.spacing.lg,
+    },
+    timeWrapper: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+    },
+    timeText: {
+      fontSize: theme.typography.sizes.giant - 8,
+      fontWeight: '200',
+      color: colors.text,
+      letterSpacing: 1,
+    },
+    ampmText: {
+      fontSize: theme.typography.sizes.lg,
+      fontWeight: '600',
+      color: colors.primary,
+      marginLeft: theme.spacing.sm,
+    },
+    dateText: {
+      fontSize: theme.typography.sizes.md,
+      color: colors.textSecondary,
+      marginTop: theme.spacing.sm,
+      letterSpacing: 0.5,
+    },
+    subHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingHorizontal: theme.spacing.lg,
+      paddingVertical: theme.spacing.sm,
+    },
+    subHeaderTitle: {
+      fontSize: theme.typography.sizes.lg,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    addButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    addButtonText: {
+      color: colors.primary,
+      fontWeight: '600',
+      fontSize: theme.typography.sizes.sm,
+      marginLeft: theme.spacing.xs,
+    },
+    listContainer: {
+      paddingHorizontal: theme.spacing.lg,
+      paddingBottom: theme.spacing.xl,
+    },
+    cityCard: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: colors.surface,
+      padding: theme.spacing.md,
+      borderRadius: theme.borderRadius.md,
+      marginBottom: theme.spacing.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    cityInfo: {
+      flex: 1,
+    },
+    cityName: {
+      fontSize: theme.typography.sizes.lg - 2,
+      fontWeight: '600',
+      color: colors.text,
+    },
+    cityCountry: {
+      fontSize: theme.typography.sizes.xs,
+      color: colors.textSecondary,
+      marginTop: 2,
+    },
+    timeDiffText: {
+      fontSize: theme.typography.sizes.xs,
+      color: colors.primary,
+      marginTop: 4,
+      fontWeight: '500',
+    },
+    cityTimeWrapper: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    cityTimeText: {
+      fontSize: theme.typography.sizes.xl - 4,
+      fontWeight: '300',
+      color: colors.text,
+      marginRight: theme.spacing.md,
+    },
+    deleteButton: {
+      padding: theme.spacing.xs,
+    },
+    emptyView: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: theme.spacing.xxl,
+    },
+    emptyText: {
+      fontSize: theme.typography.sizes.md,
+      color: colors.textSecondary,
+      fontWeight: '600',
+    },
+    emptySubText: {
+      fontSize: theme.typography.sizes.sm,
+      color: colors.textMuted,
+      marginTop: theme.spacing.xs,
+    },
+    modalOverlay: {
+      flex: 1,
+      backgroundColor: 'rgba(0, 0, 0, 0.85)',
+      justifyContent: 'flex-end',
+    },
+    modalContent: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    settingsModalContent: {
+      height: 380,
+      backgroundColor: colors.background,
+      borderTopLeftRadius: theme.borderRadius.lg,
+      borderTopRightRadius: theme.borderRadius.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    modalHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingHorizontal: theme.spacing.lg,
+      paddingVertical: theme.spacing.md,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    modalTitle: {
+      fontSize: theme.typography.sizes.lg,
+      fontWeight: 'bold',
+      color: colors.text,
+    },
+    cancelText: {
+      color: colors.error,
+      fontSize: theme.typography.sizes.md,
+      fontWeight: '600',
+    },
+    doneText: {
+      color: colors.primary,
+      fontSize: theme.typography.sizes.md,
+      fontWeight: '600',
+    },
+    searchContainer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.surface,
+      marginHorizontal: theme.spacing.lg,
+      marginVertical: theme.spacing.md,
+      paddingHorizontal: theme.spacing.md,
+      paddingVertical: theme.spacing.sm - 2,
+      borderRadius: theme.borderRadius.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    searchIcon: {
+      marginRight: theme.spacing.sm,
+    },
+    searchInput: {
+      flex: 1,
+      color: colors.text,
+      fontSize: theme.typography.sizes.md,
+      padding: 0,
+    },
+    searchList: {
+      paddingHorizontal: theme.spacing.lg,
+    },
+    searchItem: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: theme.spacing.md,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    searchItemDisabled: {
+      opacity: 0.5,
+    },
+    searchItemName: {
+      fontSize: theme.typography.sizes.md,
+      fontWeight: '600',
+      color: colors.text,
+    },
+    searchItemCountry: {
+      fontSize: theme.typography.sizes.xs,
+      color: colors.textSecondary,
+      marginTop: 2,
+    },
+    addedLabel: {
+      color: colors.textSecondary,
+      fontSize: theme.typography.sizes.xs,
+      fontWeight: '600',
+    },
+    settingsForm: {
+      padding: theme.spacing.lg,
+    },
+    settingsSection: {
+      marginBottom: theme.spacing.lg,
+    },
+    settingsSectionTitle: {
+      fontSize: theme.typography.sizes.xs,
+      color: colors.textSecondary,
+      fontWeight: '700',
+      textTransform: 'uppercase',
+      letterSpacing: 1,
+      marginBottom: theme.spacing.sm,
+    },
+    appearanceToggleRow: {
+      flexDirection: 'row',
+      backgroundColor: colors.surface,
+      borderRadius: theme.borderRadius.md,
+      padding: 4,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    appearanceBtn: {
+      flex: 1,
+      paddingVertical: theme.spacing.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: theme.borderRadius.sm,
+    },
+    appearanceBtnSelected: {
+      backgroundColor: colors.primary,
+    },
+    appearanceBtnText: {
+      fontSize: theme.typography.sizes.sm,
+      color: colors.textSecondary,
+      fontWeight: '600',
+    },
+    appearanceBtnTextSelected: {
+      color: colors.background,
+      fontWeight: '700',
+    },
+    settingsCardRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: colors.surface,
+      paddingHorizontal: theme.spacing.md,
+      paddingVertical: theme.spacing.md - 2,
+      borderRadius: theme.borderRadius.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    settingsCardLabel: {
+      fontSize: theme.typography.sizes.md,
+      color: colors.text,
+      fontWeight: '500',
+    },
+    toggleFormatBtn: {
+      paddingVertical: theme.spacing.xs,
+      paddingHorizontal: theme.spacing.sm,
+      borderRadius: theme.borderRadius.sm,
+      backgroundColor: colors.surfaceSecondary,
+    },
+    toggleFormatBtnActive: {
+      backgroundColor: colors.primary + '20',
+    },
+    toggleFormatBtnText: {
+      color: colors.textSecondary,
+      fontSize: theme.typography.sizes.xs,
+      fontWeight: '600',
+    },
+    toggleFormatBtnTextActive: {
+      color: colors.primary,
+    },
+  });

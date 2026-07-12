@@ -1,8 +1,9 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useMemo } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Platform, Vibration } from 'react-native';
+import { Platform, Vibration, useColorScheme } from 'react-native';
 import { Audio } from 'expo-av';
 import * as Haptics from 'expo-haptics';
+import { theme, ThemeColors } from '../theme';
 
 // Interfaces
 export interface City {
@@ -24,6 +25,11 @@ export interface Alarm {
 }
 
 interface ClockContextType {
+  // Appearance Theme Settings
+  themePreference: 'light' | 'dark' | 'system';
+  setThemePreference: (val: 'light' | 'dark' | 'system') => void;
+  colors: ThemeColors;
+
   // World Clock
   is24Hour: boolean;
   setIs24Hour: (val: boolean) => void;
@@ -71,6 +77,7 @@ const ClockContext = createContext<ClockContextType | undefined>(undefined);
 
 // Available Alarm Sounds
 export const ALARM_SOUNDS = [
+  { id: 'custom', name: 'My Custom Music', requireFile: require('../../assets/my_music.mp3') },
   { id: 'radar', name: 'Digital Radar', url: 'https://assets.mixkit.co/active_storage/sfx/1017/1017-200.wav' },
   { id: 'chimes', name: 'Soft Chimes', url: 'https://assets.mixkit.co/active_storage/sfx/2019/2019-200.wav' },
   { id: 'bell', name: 'Classic Bell', url: 'https://assets.mixkit.co/active_storage/sfx/911/911-200.wav' },
@@ -89,6 +96,32 @@ export const ClockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  // --- Appearance Settings ---
+  const systemScheme = useColorScheme();
+  const [themePreference, setThemePreferenceState] = useState<'light' | 'dark' | 'system'>('dark');
+
+  // Compute active colors dynamically
+  const colors = useMemo<ThemeColors>(() => {
+    const activeMode = themePreference === 'system' 
+      ? (systemScheme || 'dark') 
+      : themePreference;
+    const baseColors = activeMode === 'light' ? theme.colors.light : theme.colors.dark;
+    return {
+      ...baseColors,
+      primary: theme.colors.primary,
+      accent: theme.colors.accent,
+      success: theme.colors.success,
+      error: theme.colors.error,
+      warning: theme.colors.warning,
+      cardShadow: theme.colors.cardShadow,
+    };
+  }, [themePreference, systemScheme]);
+
+  const setThemePreference = (val: 'light' | 'dark' | 'system') => {
+    triggerHaptic();
+    setThemePreferenceState(val);
+  };
+
   // --- World Clock State ---
   const [is24Hour, setIs24Hour] = useState<boolean>(false);
   const [addedCities, setAddedCities] = useState<City[]>([]);
@@ -105,7 +138,7 @@ export const ClockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // --- Alarm Clock State ---
   const [alarms, setAlarms] = useState<Alarm[]>([]);
   const [activeAlarm, setActiveAlarm] = useState<Alarm | null>(null);
-  const [snoozeTimers, setSnoozeTimers] = useState<{ [alarmId: string]: NodeJS.Timeout }>({});
+  const [snoozeTimers, setSnoozeTimers] = useState<{ [alarmId: string]: any }>({});
   
   // Alarm Ringing Audio & Vibration Ref
   const soundObjectRef = useRef<Audio.Sound | null>(null);
@@ -126,11 +159,17 @@ export const ClockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [timerIsPaused, setTimerIsPaused] = useState<boolean>(false);
   const [timerFinished, setTimerFinished] = useState<boolean>(false);
   const timerIntervalRef = useRef<any>(null);
+  const timerSoundObjectRef = useRef<any>(null);
 
   // --- Persistence: Load initial data ---
   useEffect(() => {
     const loadData = async () => {
       try {
+        const storedTheme = await AsyncStorage.getItem('themePreference');
+        if (storedTheme !== null) {
+          setThemePreferenceState(JSON.parse(storedTheme));
+        }
+
         const stored24h = await AsyncStorage.getItem('is24Hour');
         if (stored24h !== null) {
           setIs24Hour(JSON.parse(stored24h));
@@ -165,6 +204,10 @@ export const ClockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     AsyncStorage.setItem('is24Hour', JSON.stringify(is24Hour)).catch(console.error);
   }, [is24Hour]);
+
+  useEffect(() => {
+    AsyncStorage.setItem('themePreference', JSON.stringify(themePreference)).catch(console.error);
+  }, [themePreference]);
 
   const saveCities = async (cities: City[]) => {
     try {
@@ -267,7 +310,12 @@ export const ClockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       // Audio Loop
       if (Platform.OS === 'web') {
-        // Simple HTML5 audio synthesizer for Web preview since expo-av won't easily load files on pure web without asset configs
+        const alarmSoundInfo = ALARM_SOUNDS.find(s => s.id === activeAlarm?.sound) || ALARM_SOUNDS[0];
+        const sourceUrl = alarmSoundInfo.requireFile ? alarmSoundInfo.requireFile : alarmSoundInfo.url;
+        
+        const audio = new window.Audio(sourceUrl);
+        audio.loop = true;
+
         const playWebBeep = () => {
           const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
           const playTone = () => {
@@ -286,20 +334,26 @@ export const ClockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           };
           playTone();
         };
-        soundObjectRef.current = { stopAsync: () => {} } as any; // Mock stop reference
-        playWebBeep();
+
+        audio.play().catch(() => {
+          playWebBeep();
+        });
+
+        soundObjectRef.current = { 
+          stopAsync: async () => { audio.pause(); } 
+        } as any;
       } else {
         // Expo Native AV Player
         await Audio.setAudioModeAsync({
           allowsRecordingIOS: false,
           playsInSilentModeIOS: true,
-          shouldRouteThroughReceiverIOS: false,
           staysActiveInBackground: true,
         });
 
         const alarmSoundInfo = ALARM_SOUNDS.find(s => s.id === activeAlarm?.sound) || ALARM_SOUNDS[0];
+        const audioSource = alarmSoundInfo.requireFile ? alarmSoundInfo.requireFile : { uri: alarmSoundInfo.url };
         const { sound } = await Audio.Sound.createAsync(
-          { uri: alarmSoundInfo.url },
+          audioSource,
           { shouldPlay: true, isLooping: true }
         );
         soundObjectRef.current = sound;
@@ -328,6 +382,10 @@ export const ClockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (Platform.OS !== 'web') {
           await soundObjectRef.current.stopAsync();
           await soundObjectRef.current.unloadAsync();
+        } else {
+          try {
+            await soundObjectRef.current.stopAsync();
+          } catch (e) {}
         }
         soundObjectRef.current = null;
       }
@@ -511,44 +569,105 @@ export const ClockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setTimerTimeLeft(0);
     setTimerDuration(0);
     clearInterval(timerIntervalRef.current);
+    
+    // Stop timer music
+    if (timerSoundObjectRef.current) {
+      if (Platform.OS === 'web') {
+        try { timerSoundObjectRef.current.pause(); } catch (e) {}
+      } else {
+        try {
+          timerSoundObjectRef.current.stopAsync();
+          timerSoundObjectRef.current.unloadAsync();
+        } catch (e) {}
+      }
+      timerSoundObjectRef.current = null;
+    }
+    
+    // Stop vibration
+    if (Platform.OS === 'web') {
+      if ('vibrate' in navigator) {
+        navigator.vibrate(0);
+      }
+    } else {
+      Vibration.cancel();
+    }
   };
 
   const dismissTimerFinished = () => {
     triggerHaptic();
     setTimerFinished(false);
+    
+    // Stop timer music
+    if (timerSoundObjectRef.current) {
+      if (Platform.OS === 'web') {
+        try {
+          timerSoundObjectRef.current.pause();
+        } catch (e) {}
+      } else {
+        try {
+          timerSoundObjectRef.current.stopAsync();
+          timerSoundObjectRef.current.unloadAsync();
+        } catch (e) {}
+      }
+      timerSoundObjectRef.current = null;
+    }
+
+    // Stop vibration
+    if (Platform.OS === 'web') {
+      if ('vibrate' in navigator) {
+        navigator.vibrate(0);
+      }
+    } else {
+      Vibration.cancel();
+    }
   };
 
   const triggerTimerNotification = async () => {
     // Play timer sound tone and vibrate device
     try {
       if (Platform.OS === 'web') {
-        // Web Synth Beep
-        const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5 note
-        osc.frequency.setValueAtTime(880, ctx.currentTime + 0.3); // A5 note
-        gain.gain.setValueAtTime(0.5, ctx.currentTime);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.6);
+        const timerSoundInfo = ALARM_SOUNDS.find(s => s.id === 'custom') || ALARM_SOUNDS[0];
+        const sourceUrl = timerSoundInfo.requireFile ? timerSoundInfo.requireFile : timerSoundInfo.url;
+        const audio = new window.Audio(sourceUrl);
+        audio.loop = true; // Loop audio until dismissed
+
+        const playWebSynthBeep = () => {
+          const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5 note
+          osc.frequency.setValueAtTime(880, ctx.currentTime + 0.3); // A5 note
+          gain.gain.setValueAtTime(0.5, ctx.currentTime);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.6);
+        };
+
+        audio.play().catch(() => {
+          playWebSynthBeep();
+        });
+
+        // Save reference to stop later
+        timerSoundObjectRef.current = audio;
         
         if ('vibrate' in navigator) {
-          navigator.vibrate([300, 100, 300]);
+          navigator.vibrate([1000, 500, 1000]);
         }
       } else {
         // Native Sound
+        const timerSoundInfo = ALARM_SOUNDS.find(s => s.id === 'custom') || ALARM_SOUNDS[0];
+        const audioSource = timerSoundInfo.requireFile ? timerSoundInfo.requireFile : { uri: timerSoundInfo.url };
         const { sound } = await Audio.Sound.createAsync(
-          { uri: 'https://assets.mixkit.co/active_storage/sfx/911/911-200.wav' },
-          { shouldPlay: true }
+          audioSource,
+          { shouldPlay: true, isLooping: true } // Loop audio until dismissed
         );
-        setTimeout(() => {
-          sound.unloadAsync().catch(() => {});
-        }, 5000);
+        
+        // Save reference to stop later
+        timerSoundObjectRef.current = sound;
 
-        Vibration.vibrate([0, 500, 200, 500]);
+        Vibration.vibrate([0, 500, 200, 500], true); // Loop vibration
       }
     } catch (e) {
       console.warn('Error playing timer tone:', e);
@@ -558,6 +677,9 @@ export const ClockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   return (
     <ClockContext.Provider
       value={{
+        themePreference,
+        setThemePreference,
+        colors,
         is24Hour,
         setIs24Hour,
         addedCities,
