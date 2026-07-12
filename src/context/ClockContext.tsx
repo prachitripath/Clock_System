@@ -159,6 +159,7 @@ export const ClockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [timerIsPaused, setTimerIsPaused] = useState<boolean>(false);
   const [timerFinished, setTimerFinished] = useState<boolean>(false);
   const timerIntervalRef = useRef<any>(null);
+  const timerTargetTimeRef = useRef<number | null>(null);
   const timerSoundObjectRef = useRef<any>(null);
 
   // --- Persistence: Load initial data ---
@@ -533,24 +534,29 @@ export const ClockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const startTimer = () => {
     triggerHaptic();
     if (timerIsRunning) return;
+    if (timerTimeLeft <= 0) return;
 
     setTimerIsRunning(true);
     setTimerIsPaused(false);
     setTimerFinished(false);
 
+    timerTargetTimeRef.current = Date.now() + (timerTimeLeft * 1000);
+
     timerIntervalRef.current = setInterval(() => {
-      setTimerTimeLeft(prev => {
-        if (prev <= 1) {
-          // Timer finished!
-          clearInterval(timerIntervalRef.current);
-          setTimerIsRunning(false);
-          setTimerFinished(true);
-          triggerTimerNotification();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+      const now = Date.now();
+      const remainingMs = (timerTargetTimeRef.current || 0) - now;
+      const remainingSecs = Math.max(0, Math.ceil(remainingMs / 1000));
+      
+      setTimerTimeLeft(remainingSecs);
+
+      if (remainingSecs <= 0) {
+        clearInterval(timerIntervalRef.current);
+        timerTargetTimeRef.current = null;
+        setTimerIsRunning(false);
+        setTimerFinished(true);
+        triggerTimerNotification();
+      }
+    }, 200);
   };
 
   const pauseTimer = () => {
@@ -559,6 +565,12 @@ export const ClockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setTimerIsRunning(false);
     setTimerIsPaused(true);
     clearInterval(timerIntervalRef.current);
+
+    const remainingMs = (timerTargetTimeRef.current || 0) - Date.now();
+    const remainingSecs = Math.max(0, Math.ceil(remainingMs / 1000));
+    setTimerTimeLeft(remainingSecs);
+
+    timerTargetTimeRef.current = null;
   };
 
   const cancelTimer = () => {
@@ -569,6 +581,7 @@ export const ClockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setTimerTimeLeft(0);
     setTimerDuration(0);
     clearInterval(timerIntervalRef.current);
+    timerTargetTimeRef.current = null;
     
     // Stop timer music
     if (timerSoundObjectRef.current) {
